@@ -67,6 +67,18 @@ const statusStyle = (s) => ({
 const initials = (name) => name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
 const genId = (prefix) => prefix + Math.floor(100000 + Math.random() * 900000);
 
+const getDistanceKm = (lat1, lon1, lat2, lon2) => {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return null;
+  const R = 6371; // Earth's radius in km
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon/2) * Math.sin(dLon/2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  return R * c;
+};
+
 // ─── DESIGN TOKENS ──────────────────────────────────────────────────────────
 
 const C = {
@@ -137,7 +149,7 @@ const Input = ({ label, required, type = "text", prefix, ...props }) => {
       {label && <label style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.6px" }}>{label}{required && <span style={{ color: C.crimson }}> *</span>}</label>}
       <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
         {prefix && <div style={{ position: "absolute", left: 12, color: C.textMuted, fontSize: 13.5, pointerEvents: "none", fontWeight: 600 }}>{prefix}</div>}
-        <input style={{ padding: "9px 12px", paddingLeft: prefix ? 42 : 12, paddingRight: isPwd ? 36 : 12, borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13.5, color: C.text, outline: "none", background: "#fff", fontFamily: "inherit", width: "100%", boxSizing: "border-box" }} type={inputType} {...props} />
+        <input style={{ padding: "9px 12px", paddingLeft: prefix ? 42 : 12, paddingRight: isPwd ? 36 : 12, borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13.5, color: C.text, outline: "none", background: "#fff", fontFamily: "inherit", width: "100%", boxSizing: "border-box" }} {...props} type={inputType} />
         {isPwd && (
           <button type="button" onClick={() => setShowPwd(!showPwd)} style={{ position: "absolute", right: 8, background: "transparent", border: "none", cursor: "pointer", color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
             {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -403,8 +415,25 @@ const LoginPage = ({ onLogin }) => {
     }
   };
 
+  const [fStep, setFStep] = useState(1);
+  const [fEmail, setFEmail] = useState("");
+  const [fOtp, setFOtp] = useState("");
+  const [fGeneratedOtp] = useState("1234");
+  const [fPwd, setFPwd] = useState("");
+  const [fConfirmPwd, setFConfirmPwd] = useState("");
+
+  const [resendTimer, setResendTimer] = useState(0);
+
+  useEffect(() => {
+    let interval;
+    if (resendTimer > 0) {
+      interval = setInterval(() => setResendTimer(prev => prev - 1), 1000);
+    }
+    return () => clearInterval(interval);
+  }, [resendTimer]);
+
   const handleResendOtp = async () => {
-    if (!form.email) return;
+    if (!form.email || resendTimer > 0) return;
     setLoading(true);
     setError("");
     try {
@@ -417,19 +446,13 @@ const LoginPage = ({ onLogin }) => {
       if (!resp.ok) return setError(data.message || "Failed to resend code");
       alert("✅ New verification code sent!");
       setOtp(["", "", "", "", "", ""]); // Reset boxes
+      setResendTimer(30); // Start 30s cooldown
     } catch (err) {
       setError("Server connection failed");
     } finally {
       setLoading(false);
     }
   };
-
-  const [fStep, setFStep] = useState(1);
-  const [fEmail, setFEmail] = useState("");
-  const [fOtp, setFOtp] = useState("");
-  const [fGeneratedOtp] = useState("1234");
-  const [fPwd, setFPwd] = useState("");
-  const [fConfirmPwd, setFConfirmPwd] = useState("");
 
   const switchLoginMode = (mode) => {
     setLoginMode(mode);
@@ -560,17 +583,26 @@ const LoginPage = ({ onLogin }) => {
         )}
 
         <Modal open={showVerify} onClose={() => setShowVerify(false)} title="Verify Your Identity" width={420}>
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 24, marginBottom: 10 }}>📧</div>
-            <div style={{ fontWeight: 700, fontSize: 18, color: C.text, marginBottom: 8 }}>Email Verification</div>
-            <p style={{ fontSize: 13, color: C.textMuted, marginBottom: 24 }}>
-              We've sent a 6-digit code to <br/>
-              <strong style={{ color: C.text }}>{form.email}</strong>
+          <div style={{ textAlign: "center", padding: "10px 0" }}>
+            <div style={{ width: 64, height: 64, borderRadius: "50%", background: C.crimsonLight, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 20px" }}>
+              <Mail size={32} color={C.crimson} />
+            </div>
+            
+            <div style={{ fontWeight: 800, fontSize: 24, color: C.text, marginBottom: 8, letterSpacing: -0.5 }}>Email Verification</div>
+            <p style={{ fontSize: 14, color: C.textMuted, marginBottom: 30, lineHeight: 1.6 }}>
+              We've sent a 6-digit secure code to <br/>
+              <strong style={{ color: C.text, fontSize: 15 }}>{form.email}</strong>
             </p>
 
-            {error && <div style={{ marginBottom: 16 }}><Alert type="danger">{error}</Alert></div>}
+            {error && (
+              <div style={{ marginBottom: 24, animation: "shake 0.4s ease" }}>
+                <Alert type="danger" style={{ borderRadius: 10, fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}>
+                  <AlertTriangle size={16} /> {error}
+                </Alert>
+              </div>
+            )}
 
-            <div style={{ display: "flex", gap: 10, justifyContent: "center", marginBottom: 24 }}>
+            <div style={{ display: "flex", gap: 12, justifyContent: "center", marginBottom: 32 }}>
               {otp.map((digit, i) => (
                 <input
                   key={i}
@@ -585,28 +617,39 @@ const LoginPage = ({ onLogin }) => {
                     }
                   }}
                   style={{
-                    width: 44,
-                    height: 52,
+                    width: 46,
+                    height: 56,
                     textAlign: "center",
-                    fontSize: 20,
-                    fontWeight: 800,
-                    borderRadius: 10,
+                    fontSize: 22,
+                    fontWeight: 700,
+                    borderRadius: 12,
                     border: `2px solid ${digit ? C.crimson : C.border}`,
                     outline: "none",
-                    background: digit ? C.crimsonLight : "#fff",
+                    background: digit ? C.crimsonLight : "#f8fafc",
                     color: C.text,
-                    transition: "all 0.2s"
+                    transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                    boxShadow: digit ? `0 0 0 3px ${C.crimson}15` : "none"
                   }}
                 />
               ))}
             </div>
 
-            <Btn variant="primary" onClick={verifyAccount} disabled={loading} style={{ width: "100%", padding: "12px", fontSize: 14 }}>
-              {loading ? "Verifying..." : "Verify & Continue →"}
+            <Btn variant="primary" onClick={verifyAccount} disabled={loading} 
+              style={{ width: "100%", padding: "14px", fontSize: 15, fontWeight: 700, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+              {loading ? "Securing Account..." : (
+                <>Verify & Continue <ChevronRight size={18} /></>
+              )}
             </Btn>
             
-            <div style={{ marginTop: 20, fontSize: 13, color: C.textMuted }}>
-              Didn't receive code? <span onClick={handleResendOtp} style={{ color: C.blue, cursor: "pointer", fontWeight: 600 }}>Resend OTP</span>
+            <div style={{ marginTop: 24, fontSize: 14, color: C.textMuted }}>
+              Didn't receive code?{' '}
+              {resendTimer > 0 ? (
+                <span style={{ color: C.crimson, fontWeight: 700, background: C.crimsonLight, padding: "4px 10px", borderRadius: 20, fontSize: 12, marginLeft: 6 }}>
+                  Resend in {resendTimer}s
+                </span>
+              ) : (
+                <span onClick={handleResendOtp} style={{ color: C.blue, cursor: "pointer", fontWeight: 700, textDecoration: "underline" }}>Resend OTP</span>
+              )}
             </div>
           </div>
         </Modal>
@@ -621,6 +664,41 @@ const Dashboard = ({ inventory, donors, requests, onNavigate }) => {
   const pending = requests.filter(r => r.status === "Pending");
   const approved = requests.filter(r => r.status === "Approved");
   const availDonors = donors.filter(d => d.available);
+
+  const activityData = useMemo(() => {
+    const days = [];
+    const today = new Date();
+    
+    // Normalize to User's Local Time System Date
+    const getLocalDateStr = (dateObj) => {
+      const year = dateObj.getFullYear();
+      const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const day = String(dateObj.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      days.push({
+        day: d.toLocaleDateString("en-US", { weekday: "short" }),
+        dateStr: getLocalDateStr(d),
+        units: 0
+      });
+    }
+
+    requests.forEach(r => {
+      if (r.status === "Approved" && r.date) {
+        const rDate = new Date(r.date);
+        if (!isNaN(rDate.getTime())) {
+           const matchDate = getLocalDateStr(rDate);
+           const target = days.find(d => d.dateStr === matchDate);
+           if (target) target.units += parseInt(r.units) || 0;
+        }
+      }
+    });
+    return days;
+  }, [requests]);
 
   return (
     <div>
@@ -705,7 +783,7 @@ const Dashboard = ({ inventory, donors, requests, onNavigate }) => {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
         <Card>
           <div style={{ fontWeight: 700, fontSize: 14, color: C.text, marginBottom: 16 }}>Donation Activity (7 Days)</div>
-          <BarChart data={ACTIVITY_DATA} valueKey="donors" color={C.crimson} label="Donors" />
+          <BarChart data={activityData} valueKey="units" color={C.crimson} label="Units Dispensed" />
         </Card>
         <Card>
           <div style={{ fontWeight: 700, fontSize: 14, color: C.text, marginBottom: 16 }}>Recent Donors</div>
@@ -968,7 +1046,7 @@ const DonorsPage = ({ donors, onNavigate }) => {
 const RegisterDonorPage = ({ onRegister, currentUser }) => {
   const [tab, setTab] = useState(0);
   const [loading, setLoading] = useState(false);
-  const INITIAL_FORM = { name: "", age: "", gender: "Male", bg: "", available: "Yes", lastDonation: "", conditions: "", phone: "", email: "", city: "" };
+  const INITIAL_FORM = { name: "", age: "", gender: "Male", bg: "", available: "Yes", lastDonation: "", conditions: "", phone: "", email: "", city: "", lat: null, lng: null };
   const [form, setForm] = useState(INITIAL_FORM);
   const [success, setSuccess] = useState("");
 
@@ -998,7 +1076,9 @@ const RegisterDonorPage = ({ onRegister, currentUser }) => {
           medical_conditions: form.conditions,
           phone: form.phone,
           email: form.email,
-          city: form.city
+          city: form.city,
+          latitude: form.lat,
+          longitude: form.lng
         })
       });
 
@@ -1081,7 +1161,18 @@ const RegisterDonorPage = ({ onRegister, currentUser }) => {
             <Input label="Phone" required prefix="+91" placeholder="98765 43210" value={form.phone} onChange={e => setForm({...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10)})} />
             <Input label="Email" type="email" value={form.email} onChange={f("email")} placeholder="Ex: donor@email.com" />
             <Input label="City" required value={form.city} onChange={f("city")} placeholder="Ex: Coimbatore" />
-            <Input label="State" placeholder="Ex: Tamil Nadu" />
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <label style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, textTransform: "uppercase" }}>GPS Location</label>
+              <Btn variant="outline" size="sm" onClick={() => {
+                if (navigator.geolocation) {
+                  navigator.geolocation.getCurrentPosition(pos => {
+                    setForm(prev => ({ ...prev, lat: pos.coords.latitude, lng: pos.coords.longitude }));
+                  }, err => alert("Failed to get location: " + err.message));
+                }
+              }} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <MapPin size={14} /> {form.lat ? `Tagged: ${form.lat.toFixed(4)}, ${form.lng.toFixed(4)}` : "Tag Current Location"}
+              </Btn>
+            </div>
           </div>
         )}
 
@@ -1293,7 +1384,7 @@ const RequestsPage = ({ requests, inventory, setRequests, setInventory, addNotif
 
 // ─── NEW REQUEST PAGE (with Nearby Donors Feature) ──────────────────────────
 const NewRequestPage = ({ inventory, addRequest, donors, addNotification, currentUser }) => {
-  const [form, setForm] = useState({ patient: "", age: "", bg: "", units: "", hospital: "", doctor: "", contact: "", urgency: "Normal", reason: "", city: "" });
+  const [form, setForm] = useState({ patient: "", age: "", bg: "", units: "", hospital: "", doctor: "", contact: "", urgency: "Normal", reason: "", city: "", lat: null, lng: null });
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
   const [notifiedIds, setNotifiedIds] = useState(new Set());
@@ -1306,12 +1397,26 @@ const NewRequestPage = ({ inventory, addRequest, donors, addNotification, curren
   // Find nearby donors: same city + same blood group + available
   const nearbyDonors = useMemo(() => {
     if (!form.bg || !form.city) return [];
-    return donors.filter(d =>
-      d.available &&
-      d.bg === form.bg &&
-      d.city.toLowerCase() === form.city.toLowerCase()
-    );
-  }, [form.bg, form.city, donors]);
+    
+    let list = donors.filter(d => d.available && d.bg === form.bg);
+    
+    // Sort by GPS distance if both have locations
+    if (form.lat && form.lng) {
+      list = list.map(d => ({
+        ...d,
+        distance: getDistanceKm(form.lat, form.lng, d.latitude, d.longitude)
+      })).sort((a, b) => {
+        if (a.distance === null) return 1;
+        if (b.distance === null) return -1;
+        return a.distance - b.distance;
+      });
+    } else {
+      // Fallback: match by city
+      list = list.filter(d => d.city.toLowerCase() === form.city.toLowerCase());
+    }
+    
+    return list;
+  }, [form.bg, form.city, form.lat, form.lng, donors]);
 
   const stockCheck = useMemo(() => {
     if (!form.bg || !form.units) return null;
@@ -1325,27 +1430,81 @@ const NewRequestPage = ({ inventory, addRequest, donors, addNotification, curren
     setEmailModal(donor);
   };
 
-  const confirmSendEmail = (donor) => {
+  const confirmSendEmail = async (donor) => {
     setEmailSending(true);
-    setTimeout(() => {
+    try {
+      const resp = await fetch('http://localhost:5000/api/requests/notify-donor', {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${user.token}`
+        },
+        body: JSON.stringify({
+          donor_email: donor.email,
+          donor_name: donor.name,
+          request_data: {
+            patient_name: form.patient,
+            blood_group: form.bg,
+            units: form.units,
+            hospital_name: form.hospital,
+            city: form.city
+          }
+        })
+      });
+
+      if (!resp.ok) throw new Error("Failed to send alert");
+
       setNotifiedIds(prev => new Set([...prev, donor.id]));
       addNotification({
-        msg: `📧 Email alert sent to ${donor.name} (${donor.bg}) at ${donor.email} — blood needed in ${form.city}.`,
-        type: "info"
+        msg: `🚨 EMERGENCY Alert SUCCESS: Real email sent to ${donor.name} at ${donor.email}.`,
+        type: "success"
       });
+    } catch (err) {
+      alert("❌ Email Error: " + err.message);
+    } finally {
       setEmailSending(false);
       setEmailModal(null);
-    }, 800);
+    }
   };
 
-  const handleNotifyAll = () => {
+  const handleNotifyAll = async () => {
     const toNotify = nearbyDonors.filter(d => !notifiedIds.has(d.id));
     if (toNotify.length === 0) return;
-    const newIds = new Set([...notifiedIds, ...toNotify.map(d => d.id)]);
-    setNotifiedIds(newIds);
+    
+    // In a real app, you might have a bulk email endpoint, 
+    // but for now we'll settle for calling the single endpoint for each for maximum reliability.
+    setLoading(true);
+    let count = 0;
+    for (const donor of toNotify) {
+      try {
+        await fetch('http://localhost:5000/api/requests/notify-donor', {
+          method: 'POST',
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${user.token}`
+          },
+          body: JSON.stringify({
+            donor_email: donor.email,
+            donor_name: donor.name,
+            request_data: {
+              patient_name: form.patient,
+              blood_group: form.bg,
+              units: form.units,
+              hospital_name: form.hospital,
+              city: form.city
+            }
+          })
+        });
+        count++;
+        setNotifiedIds(prev => new Set([...prev, donor.id]));
+      } catch (err) {
+        console.warn("Failed to notify donor:", donor.email);
+      }
+    }
+    setLoading(false);
     addNotification({
-      msg: `📧 Bulk alert: ${toNotify.length} donors (${form.bg}) in ${form.city} notified about blood requirement for ${form.patient || "patient"}.`,
-      type: "info"
+      msg: `📣 Emergency Broadcast Complete: ${count} matching donors (${form.bg}) have been alerted via registered email.`,
+      type: "success"
     });
   };
 
@@ -1372,7 +1531,9 @@ const NewRequestPage = ({ inventory, addRequest, donors, addNotification, curren
           contact_number: form.contact,
           urgency: form.urgency,
           reason: form.reason,
-          city: form.city
+          city: form.city,
+          latitude: form.lat,
+          longitude: form.lng
         })
       });
 
@@ -1462,6 +1623,18 @@ const NewRequestPage = ({ inventory, addRequest, donors, addNotification, curren
                 placeholder="Ex: Coimbatore"
                 list="city-list"
               />
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <label style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, textTransform: "uppercase" }}>GPS Tag</label>
+                <Btn variant="outline" size="sm" onClick={() => {
+                  if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(pos => {
+                      setForm(prev => ({ ...prev, lat: pos.coords.latitude, lng: pos.coords.longitude }));
+                    }, err => alert("Location denied or unavailable"));
+                  }
+                }} style={{ padding: "8px 12px", display: "flex", alignItems: "center", gap: 6 }}>
+                  <MapPin size={14} /> {form.lat ? "Location Tagged ✓" : "Tag Hospital Location"}
+                </Btn>
+              </div>
               <datalist id="city-list">
                 {cities.map(c => <option key={c} value={c} />)}
               </datalist>
@@ -1535,6 +1708,11 @@ const NewRequestPage = ({ inventory, addRequest, donors, addNotification, curren
                           <div style={{ fontWeight: 600, fontSize: 13.5 }}>{d.name}</div>
                           <div style={{ fontSize: 11, color: C.textMuted, marginTop: 1 }}>
                             {d.email} · Last donation: {d.lastDonation}
+                            {d.distance !== undefined && d.distance !== null && (
+                              <span style={{ marginLeft: 8, color: C.blue, fontWeight: 700 }}>
+                                📍 {d.distance.toFixed(1)} km away
+                              </span>
+                            )}
                           </div>
                         </div>
                         <BloodGroupPill group={d.bg} />
@@ -1697,13 +1875,30 @@ const NewRequestPage = ({ inventory, addRequest, donors, addNotification, curren
 };
 
 // MY REQUESTS (with Donor Alerts section)
-const MyRequestsPage = ({ requests, currentUser }) => {
-  const myReqs = requests.filter(r => r.user_id === currentUser.id);
+const MyRequestsPage = ({ requests, currentUser, onNavigate }) => {
+  // For Donors, the backend already filters 'requests' to only theirs via /api/requests/my
+  const myReqs = requests.filter(r => (r.user_id || r.userId) === (currentUser.id || currentUser.userId));
+
+  if (myReqs.length === 0) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "80px 20px", textAlign: "center", background: "#fff", borderRadius: 16, border: `1px solid ${C.border}` }}>
+        <div style={{ width: 64, height: 64, borderRadius: "50%", background: C.surface2, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
+          <ClipboardList size={30} color={C.textLight} />
+        </div>
+        <h3 style={{ fontWeight: 700, fontSize: 18, color: C.text, margin: "0 0 8px" }}>No Requests Found</h3>
+        <p style={{ color: C.textMuted, fontSize: 13.5, maxWidth: 320, margin: "0 0 24px", lineHeight: 1.5 }}>You haven't submitted any blood requests yet. Your submission history will appear here.</p>
+        <Btn variant="primary" onClick={() => onNavigate("new-request")} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Plus size={16} /> Request Blood Now
+        </Btn>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div style={{ marginBottom: 24 }}>
         <h2 style={{ fontWeight: 800, fontSize: 22, color: C.text, margin: 0 }}>My Requests</h2>
-        <p style={{ color: C.textMuted, fontSize: 13.5, marginTop: 4 }}>API: GET /api/requests/my (protected)</p>
+        <p style={{ color: C.textMuted, fontSize: 13.5, marginTop: 4 }}>Track your active and previous blood requests</p>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {myReqs.map(r => {
@@ -1908,28 +2103,108 @@ const ReportsPage = ({ currentUser }) => {
 };
 
 // PROFILE PAGE
-const ProfilePage = ({ currentUser }) => {
-  const [form, setForm] = useState({ name: currentUser.name, phone: "9876543210", city: "Coimbatore" });
+const ProfilePage = ({ currentUser, onUserUpdate }) => {
+  const [form, setForm] = useState({ 
+    name: currentUser.name || "", 
+    phone: currentUser.phone || "", 
+    city: currentUser.city || "",
+    blood_group: currentUser.blood_type || currentUser.blood_group || ""
+  });
+  const [pwdForm, setPwdForm] = useState({ current: "", new: "", confirm: "" });
+  const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
-  const f = k => e => setForm({...form, [k]: e.target.value});
+  const [error, setError] = useState("");
+
+  const handleUpdateProfile = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const resp = await fetch('http://localhost:5000/api/auth/update-profile', {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${currentUser.token}`
+        },
+        body: JSON.stringify({ 
+          name: form.name, 
+          phone: form.phone, 
+          city: form.city,
+          blood_group: form.blood_group 
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.message || "Update failed");
+      
+      onUserUpdate({ ...currentUser, ...data.user });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    if (!pwdForm.current || !pwdForm.new) return setError("Please fill password fields");
+    if (pwdForm.new !== pwdForm.confirm) return setError("Passwords do not match");
+    
+    setLoading(true);
+    setError("");
+    try {
+      const resp = await fetch('http://localhost:5000/api/auth/update-profile', {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${currentUser.token}`
+        },
+        body: JSON.stringify({ password: pwdForm.new })
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.message || "Password update failed");
+      
+      setPwdForm({ current: "", new: "", confirm: "" });
+      alert("✅ Password changed successfully!");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const isDonor = currentUser.role === "donor";
+  const displayPhone = currentUser.phone || "Not Set";
+  const displayCity = currentUser.city || "Not Set";
+  const displayBG = currentUser.blood_type || currentUser.blood_group || "—";
 
   return (
     <div>
       <div style={{ marginBottom: 24 }}>
         <h2 style={{ fontWeight: 800, fontSize: 22, color: C.text, margin: 0 }}>My Profile</h2>
-        <p style={{ color: C.textMuted, fontSize: 13.5, marginTop: 4 }}>API: GET /api/auth/me (protected)</p>
+        <p style={{ color: C.textMuted, fontSize: 13.5, marginTop: 4 }}>Manage your personal details and security</p>
       </div>
 
-      {saved && <div style={{ marginBottom: 16 }}><Alert type="success">Profile updated successfully!</Alert></div>}
+      {(saved || error) && (
+        <div style={{ marginBottom: 16 }}>
+          {saved && <Alert type="success">Profile updated successfully!</Alert>}
+          {error && <Alert type="danger">{error}</Alert>}
+        </div>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 20 }}>
         <Card style={{ textAlign: "center", padding: "28px 20px" }}>
           <div style={{ width: 80, height: 80, borderRadius: "50%", background: C.crimson, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 28, margin: "0 auto 14px" }}>{initials(currentUser.name)}</div>
           <div style={{ fontWeight: 700, fontSize: 18, color: C.text }}>{currentUser.name}</div>
           <div style={{ margin: "8px 0" }}><Badge status={currentUser.role === "admin" ? "danger" : "info"}>{currentUser.role}</Badge></div>
-          <div style={{ fontSize: 12, color: C.textMuted }}>Member since Jan 2024</div>
+          <div style={{ fontSize: 12, color: C.textMuted }}>Member since {new Date(currentUser.created_at || Date.now()).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</div>
+          
           <div style={{ borderTop: `1px solid ${C.border}`, marginTop: 16, paddingTop: 16 }}>
-            {[["Email", currentUser.email], ["Phone", "+91 98765 43210"], ["City", "Coimbatore"], ["Role", currentUser.role]].map(([k, v]) => (
+            {[
+              ["Email", currentUser.email],
+              ["Phone", displayPhone],
+              ["City", displayCity],
+              ...(isDonor ? [["Blood Group", displayBG]] : [])
+            ].map(([k, v]) => (
               <div key={k} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "5px 0" }}>
                 <span style={{ color: C.textMuted }}>{k}</span><span style={{ fontWeight: 500 }}>{v}</span>
               </div>
@@ -1941,24 +2216,37 @@ const ProfilePage = ({ currentUser }) => {
           <Card>
             <div style={{ fontWeight: 700, fontSize: 14, color: C.text, marginBottom: 16 }}>Update Profile</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-              <Input label="Full Name" value={form.name} onChange={f("name")} />
+              <Input label="Full Name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} />
               <Input label="Phone" type="tel" prefix="+91" value={form.phone} onChange={e => setForm({...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10)})} />
-              <div style={{ gridColumn: "1 / -1" }}><Input label="City" value={form.city} onChange={f("city")} /></div>
+              <Input label="City" value={form.city} onChange={e => setForm({...form, city: e.target.value})} />
+              {isDonor && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <label style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, textTransform: "uppercase" }}>Blood Group</label>
+                  <select 
+                    value={form.blood_group} 
+                    onChange={e => setForm({...form, blood_group: e.target.value})}
+                    style={{ padding: "9px 12px", borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13.5, background: "#fff", outline: "none" }}
+                  >
+                    <option value="">Select Group</option>
+                    {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(g => <option key={g} value={g}>{g}</option>)}
+                  </select>
+                </div>
+              )}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
-              <Btn variant="primary" onClick={() => { setSaved(true); setTimeout(() => setSaved(false), 3000); }}>Save Changes</Btn>
+              <Btn variant="primary" disabled={loading} onClick={handleUpdateProfile}>{loading ? "Saving..." : "Save Changes"}</Btn>
             </div>
           </Card>
 
           <Card>
             <div style={{ fontWeight: 700, fontSize: 14, color: C.text, marginBottom: 16 }}>Change Password</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
-              <Input label="Current Password" type="password" placeholder="••••••••" />
-              <Input label="New Password" type="password" placeholder="Min 8 chars" />
-              <Input label="Confirm Password" type="password" placeholder="Repeat" />
+              <Input label="Current Password" type="password" value={pwdForm.current} onChange={e => setPwdForm({...pwdForm, current: e.target.value})} placeholder="••••••••" />
+              <Input label="New Password" type="password" value={pwdForm.new} onChange={e => setPwdForm({...pwdForm, new: e.target.value})} placeholder="Min 8 chars" />
+              <Input label="Confirm Password" type="password" value={pwdForm.confirm} onChange={e => setPwdForm({...pwdForm, confirm: e.target.value})} placeholder="Repeat" />
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
-              <Btn variant="outline">Update Password</Btn>
+              <Btn variant="outline" disabled={loading} onClick={handleChangePassword}>{loading ? "Updating..." : "Update Password"}</Btn>
             </div>
           </Card>
         </div>
@@ -2032,7 +2320,6 @@ const DONOR_NAV = [
   { section: "Blood Requests", items: [
     { id: "new-request",       label: "Request Blood",     Icon: FilePlus },
     { id: "my-requests",       label: "My Requests",       Icon: FolderOpen },
-    { id: "incoming-requests", label: "Urgent Alerts",     Icon: ClipboardList },
   ]},
   { section: "Account", items: [
     { id: "profile",         label: "My Profile",      Icon: User },
@@ -2041,10 +2328,33 @@ const DONOR_NAV = [
 
 
 
-const DonorIncomingPage = ({ requests, currentUser, onNavigate }) => {
-  // Only show requests matching donor's city and blood group
-  const incomingReqs = requests.filter(r => r.status !== "Approved" && r.city === currentUser.city && r.bg === currentUser.bg);
-  const myReqs = requests.filter(r => r.userId === currentUser.id);
+const DonorIncomingPage = ({ requests, currentUser, onNavigate, donorResponses = [], onRespond }) => {
+  const userBG = currentUser.blood_type || currentUser.blood_group || currentUser.bg || currentUser.bloodGroup;
+  const userCity = currentUser.city;
+
+  // Enhance: Use GPS distance if available, fallback to city
+  const incomingReqs = requests.filter(r => {
+    // 1. Basic Filters
+    if (r.status === "Approved") return false;
+    if (r.bg !== userBG) return false;
+    if ((r.user_id || r.userId) === (currentUser.id || currentUser.userId)) return false;
+    if (donorResponses.some(resp => resp.request_id === r.id)) return false;
+
+    // 2. Geography Logic
+    const dist = getDistanceKm(currentUser.lat || currentUser.latitude, currentUser.lng || currentUser.longitude, r.latitude, r.longitude);
+    if (dist !== null) {
+      return dist <= 30; // Within 30km
+    }
+    
+    // 3. City Fallback
+    return r.city?.toLowerCase() === userCity?.toLowerCase();
+  }).map(r => ({
+    ...r,
+    calcDist: getDistanceKm(currentUser.lat || currentUser.latitude, currentUser.lng || currentUser.longitude, r.latitude, r.longitude)
+  })).sort((a,b) => (a.calcDist || 999) - (b.calcDist || 999));
+  
+  // Now that we fetch all requests, we must filter for 'My Requests'
+  const myReqs = requests.filter(r => (r.user_id || r.userId) === (currentUser.id || currentUser.userId));
 
   return (
     <div>
@@ -2057,7 +2367,7 @@ const DonorIncomingPage = ({ requests, currentUser, onNavigate }) => {
         <Card style={{ background: C.crimsonLight, borderColor: C.crimson }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: C.crimsonDark }}>Patients Needing Help</div>
           <div style={{ fontSize: 32, fontWeight: 800, color: C.crimson, marginTop: 10 }}>{incomingReqs.length}</div>
-          <div style={{ fontSize: 12, color: C.crimsonDark, opacity: 0.8 }}>Local matches for {currentUser.bg}</div>
+          <div style={{ fontSize: 12, color: C.crimsonDark, opacity: 0.8 }}>Local matches for {userBG || "your type"}</div>
         </Card>
         <Card style={{ background: C.blueLight, borderColor: C.blue }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: "#1e3a8a" }}>My Requests</div>
@@ -2094,7 +2404,7 @@ const DonorIncomingPage = ({ requests, currentUser, onNavigate }) => {
 
         <Card>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-            <div style={{ fontWeight: 700, fontSize: 16, color: C.text }}>Local Urgent Alerts ({currentUser.bg})</div>
+            <div style={{ fontWeight: 700, fontSize: 16, color: C.text }}>Local Urgent Alerts ({userBG || "Any"})</div>
           </div>
           {incomingReqs.length === 0 ? (
             <div style={{ textAlign: "center", padding: "20px 0" }}>
@@ -2115,6 +2425,21 @@ const DonorIncomingPage = ({ requests, currentUser, onNavigate }) => {
                     </div>
                     <div style={{ fontSize: 11, color: C.textMuted }}>
                       Patient: <strong>{r.patient}</strong> · Units: {r.units}u
+                      {r.calcDist !== undefined && r.calcDist !== null && (
+                        <span style={{ marginLeft: 8, color: C.blue, fontWeight: 700 }}>
+                          📍 {r.calcDist.toFixed(1)} km
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                      <button 
+                        onClick={() => onRespond(r.id, 'accepted')}
+                        style={{ flex: 1, padding: "6px 0", borderRadius: 6, border: "none", background: C.crimson, color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                      >Accept</button>
+                      <button 
+                        onClick={() => onRespond(r.id, 'rejected')}
+                        style={{ flex: 1, padding: "6px 0", borderRadius: 6, border: `1px solid ${C.border}`, background: "#fff", color: C.textLight, fontSize: 11, fontWeight: 600, cursor: "pointer" }}
+                      >Reject</button>
                     </div>
                   </div>
                 </div>
@@ -2203,9 +2528,10 @@ export default function App() {
   const [requests, setRequests] = useState(INITIAL_REQUESTS);
   const [users, setUsers] = useState(INITIAL_USERS);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  const [donorResponses, setDonorResponses] = useState([]);
 
   const isAdmin = user?.role?.toLowerCase() === "admin";
-  const isDonor = user?.role?.toLowerCase() === "donor";
+  const isDonor = user?.role?.toLowerCase() !== "admin";
 
   const mapReq = (r) => ({
     id: r.id,
@@ -2220,7 +2546,7 @@ export default function App() {
     date: r.created_at ? new Date(r.created_at).toISOString().slice(0,10) : (r.date || ""),
     city: r.city,
     reason: r.reason,
-    user_id: r.user_id,
+    user_id: r.user_id || r.userId,
     notifiedDonors: r.notifiedDonors || []
   });
 
@@ -2263,18 +2589,33 @@ export default function App() {
         
         // Donor Data Fetch (specifically his requests)
         else if (isDonor) {
-          const [reqRes, allDonorsRes] = await Promise.all([
-            fetch('http://localhost:5000/api/requests/my', { headers }),
-            fetch('http://localhost:5000/api/admin/donors', { headers })
+          const [reqRes, allDonorsRes, respRes, invRes] = await Promise.all([
+            fetch('http://localhost:5000/api/requests', { headers }),
+            fetch('http://localhost:5000/api/admin/donors', { headers }),
+            fetch('http://localhost:5000/api/requests/responses', { headers }),
+            fetch('http://localhost:5000/api/user/inventory', { headers })
           ]);
           
+          if (invRes.ok) {
+            const data = await invRes.json();
+            if (data.success) {
+              setInventory(data.data.map(i => ({ group: i.blood_group, units: i.units_available })));
+            }
+          }
           if (reqRes.ok) {
             const data = await reqRes.json();
-            if (data.success) setRequests(data.requests.map(mapReq));
+            if (data.success) {
+              const reqList = data.data || data.requests || [];
+              setRequests(reqList.map(mapReq));
+            }
+          }
+          if (respRes.ok) {
+            const data = await respRes.json();
+            if (data.success) setDonorResponses(data.data || []);
           }
           if (allDonorsRes.ok) {
-             const data = await allDonorsRes.json();
-             if (data.success) setDonors(data.data.map(mapDonor));
+            const data = await allDonorsRes.json();
+            if (data.success) setDonors(data.data.map(mapDonor));
           }
 
           // Fetch DB notifications for this user
@@ -2348,6 +2689,34 @@ export default function App() {
     addNotification({ msg: `New donor ${d.id} (${d.name}, ${d.bg}) registered in ${d.city}.`, type: "info" });
   };
 
+  const handleRespond = async (requestId, response) => {
+    try {
+      const resp = await fetch('http://localhost:5000/api/requests/respond', {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${user.token}`
+        },
+        body: JSON.stringify({ request_id: requestId, response })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        setDonorResponses(prev => {
+          // Add or replace
+          const filtered = prev.filter(r => r.request_id !== requestId);
+          return [...filtered, data.data];
+        });
+      }
+    } catch (err) {
+      console.error('Failed to respond to request', err);
+    }
+  };
+
+  const handleUserUpdate = (u) => {
+    setUser(u);
+    localStorage.setItem('user', JSON.stringify(u));
+  };
+
   if (!user) return <LoginPage onLogin={handleLogin} />;
 
   const renderPage = () => {
@@ -2361,13 +2730,13 @@ export default function App() {
       case "admin-users":     return isAdmin ? <AdminUsersPage users={users} setUsers={setUsers} /> : null;
       case "admin-reports":   return isAdmin ? <ReportsPage currentUser={user} /> : null;
       // ── User pages ──
-      case "donor-home":      return <DonorIncomingPage requests={requests} currentUser={user} onNavigate={handleNavigate} />;
-      case "incoming-requests": return <DonorIncomingPage requests={requests} currentUser={user} onNavigate={handleNavigate} />;
+      case "donor-home":      return <DonorIncomingPage requests={requests} currentUser={user} onNavigate={handleNavigate} donorResponses={donorResponses} onRespond={handleRespond} />;
+      case "incoming-requests": return <DonorIncomingPage requests={requests} currentUser={user} onNavigate={handleNavigate} donorResponses={donorResponses} onRespond={handleRespond} />;
       case "new-request":     return <NewRequestPage inventory={inventory} addRequest={addRequest} donors={donors} addNotification={addNotification} currentUser={user} />;
-      case "my-requests":     return <MyRequestsPage requests={requests} currentUser={user} />;
+      case "my-requests":     return <MyRequestsPage requests={requests} currentUser={user} onNavigate={handleNavigate} />;
       // ── Shared pages ──
-      case "profile":         return <ProfilePage currentUser={user} />;
-      default:                return isAdmin ? <Dashboard inventory={inventory} donors={donors} requests={requests} onNavigate={handleNavigate} /> : <DonorIncomingPage requests={requests} currentUser={user} onNavigate={handleNavigate} />;
+      case "profile":         return <ProfilePage currentUser={user} onUserUpdate={handleUserUpdate} />;
+      default:                return isAdmin ? <Dashboard inventory={inventory} donors={donors} requests={requests} onNavigate={handleNavigate} /> : <DonorIncomingPage requests={requests} currentUser={user} onNavigate={handleNavigate} donorResponses={donorResponses} onRespond={handleRespond} />;
     }
   };
 

@@ -13,5 +13,6 @@ router.post('/request-blood', userController.requestBlood);
 router.post('/donate', userController.donateBlood);
 router.get('/history', userController.getHistory);
 router.get('/notifications', require('../controllers/adminController').getNotifications);
+router.get('/inventory', require('../controllers/adminController').getInventory);
 
 module.exports = router;

@@ -37,7 +37,7 @@ const register = async (req, res) => {
     if (existing) return res.status(409).json({ message: 'Email already registered.' });
 
     // 3. Secure OTP Generation
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await bcrypt.hash(password, 10); // Reduced to 10 for faster hashing
     const otp = crypto.randomInt(100000, 999999).toString();
     const otpExpiryMinutes = parseInt(process.env.OTP_EXPIRY_MINUTES || '10');
     const otp_expires = new Date(Date.now() + otpExpiryMinutes * 60 * 1000).toISOString();
@@ -50,6 +50,26 @@ const register = async (req, res) => {
     }]).select().single();
 
     if (userError) return res.status(500).json({ message: 'Database error during registration.' });
+
+    // 5. Linked Role Table Entry
+    if (assignedRole === 'admin') {
+      await supabase.from('admins').insert([{
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        role_title: 'Administrator'
+      }]);
+    } else {
+      await supabase.from('donors').insert([{
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        blood_type: blood_group,
+        phone,
+        city,
+        is_available: true
+      }]);
+    }
 
     // Send OTP
     await sendOTPEmail(user.email, user.name, otp);
@@ -76,7 +96,8 @@ const verifyEmail = async (req, res) => {
     if (error || !user) return res.status(404).json({ message: 'User not found.' });
     if (user.is_verified) return res.status(400).json({ message: 'Email already verified.' });
 
-    if (!user.otp_expires || new Date(user.otp_expires) < new Date()) {
+    const expiryDate = user.otp_expires ? new Date(user.otp_expires.includes('T') && !user.otp_expires.endsWith('Z') ? `${user.otp_expires}Z` : user.otp_expires) : null;
+    if (!expiryDate || expiryDate < new Date()) {
       return res.status(400).json({ message: 'OTP has expired. Please resend.' });
     }
 
@@ -104,8 +125,8 @@ const resendOTP = async (req, res) => {
     if (error || !user) return res.status(404).json({ message: 'User not found.' });
     if (user.is_verified) return res.status(200).json({ success: true, message: 'Already verified.', alreadyVerified: true });
 
-    // 1. Enforce Cooldown (60 seconds)
-    const cooldownPeriod = 60 * 1000;
+    // 1. Enforce Cooldown (30 seconds)
+    const cooldownPeriod = 30 * 1000;
     const lastSent = new Date(user.last_otp_sent || 0).getTime();
     if (Date.now() - lastSent < cooldownPeriod) {
       const remaining = Math.ceil((cooldownPeriod - (Date.now() - lastSent)) / 1000);
@@ -147,15 +168,88 @@ const login = async (req, res) => {
     const token = signToken(user);
     sendTokenCookie(res, token); // Secure HTTP-only cookie
 
+    let roleData = {};
+    if (user.role === 'admin') {
+      const { data } = await supabase.from('admins').select('*').eq('userId', user.id).single();
+      roleData = data || {};
+    } else {
+      const { data } = await supabase.from('donors').select('*').eq('userId', user.id).single();
+      roleData = data || {};
+    }
+
     const { password: _, otp: __, otp_expires: ___, ...userSafe } = user;
     return res.status(200).json({
       message: 'Login successful.',
       token, // Optional: returned for backward compatibility
-      user: userSafe,
+      user: { ...userSafe, ...roleData, id: user.id }, // Explicitly preserve the User Auth ID
     });
   } catch (err) {
     return res.status(500).json({ message: 'Authentication error.' });
   }
 };
 
-module.exports = { register, login, verifyEmail, resendOTP };
+// ─── GET /api/auth/me ────────────────────────────────────────────────────────
+const getMe = async (req, res) => {
+  try {
+    const { data: user, error } = await supabase.from('users').select('*').eq('id', req.user.id).single();
+    if (error || !user) return res.status(404).json({ message: 'User not found.' });
+
+    let roleData = {};
+    if (user.role === 'admin') {
+      const { data } = await supabase.from('admins').select('*').eq('userId', user.id).single();
+      roleData = data || {};
+    } else {
+      const { data } = await supabase.from('donors').select('*').eq('userId', user.id).single();
+      roleData = data || {};
+    }
+
+    const { password: _, otp: __, ...userSafe } = user;
+    return res.json({ success: true, user: { ...userSafe, ...roleData, id: user.id } });
+  } catch (err) {
+    return res.status(500).json({ message: 'Error fetching profile.' });
+  }
+};
+
+// ─── POST /api/auth/update-profile ───────────────────────────────────────────
+const updateProfile = async (req, res) => {
+  try {
+    const { name, email, phone, city, password, blood_group } = req.body;
+    const userId = req.user.id;
+    const updates = {};
+    
+    if (name) updates.name = name;
+    if (email) updates.email = email.toLowerCase();
+    if (password) updates.password = await bcrypt.hash(password, 12);
+
+    // 1. Update primary User table
+    const { data: user, error } = await supabase.from('users').update(updates).eq('id', userId).select().single();
+    if (error) throw error;
+
+    // 2. Update linked role table (Admin or Donor)
+    const roleUpdates = { name: user.name, email: user.email };
+    if (phone) roleUpdates.phone = phone;
+    if (city) roleUpdates.city = city;
+
+    let finalRoleData = {};
+    if (user.role === 'admin') {
+      const { data } = await supabase.from('admins').update(roleUpdates).eq('userId', userId).select().single();
+      finalRoleData = data || {};
+    } else {
+      if (blood_group) roleUpdates.blood_type = blood_group;
+      const { data } = await supabase.from('donors').update(roleUpdates).eq('userId', userId).select().single();
+      finalRoleData = data || {};
+    }
+
+    const { password: _, ...userSafe } = user;
+    return res.status(200).json({ 
+      success: true, 
+      message: 'Profile updated successfully.', 
+      user: { ...userSafe, ...finalRoleData, id: user.id } 
+    });
+  } catch (err) {
+    console.error('[Update Profile Error]', err.message);
+    return res.status(500).json({ message: 'Failed to update profile.' });
+  }
+};
+
+module.exports = { register, login, verifyEmail, resendOTP, getMe, updateProfile };

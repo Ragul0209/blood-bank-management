@@ -160,14 +160,14 @@ exports.getReports = async (req, res) => {
     // Basic aggregation
     const [donors, requests, inventory, logs] = await Promise.all([
       supabase.from('donors').select('id', { count: 'exact' }),
-      supabase.from('blood_requests').select('id, status, units', { count: 'exact' }),
+      supabase.from('blood_requests').select('id, status, units, blood_group', { count: 'exact' }),
       supabase.from('blood_inventory').select('*'),
       supabase.from('inventory_logs').select('*').eq('type', 'Withdrawal')
     ]);
 
     const totalDonors = donors.count || 0;
     const totalRequests = requests.count || 0;
-    const approvedRequests = requests.data.filter(r => r.status === 'Approved').length;
+    const approvedRequests = requests.data ? requests.data.filter(r => r.status === 'Approved').length : 0;
     
     // Units dispensed (sum of units from logs where type is Withdrawal)
     // Actually better to sum from the requests that were approved
@@ -294,7 +294,8 @@ exports.registerDonor = async (req, res) => {
   try {
     const { 
       name, age, gender, blood_group, available, 
-      last_donation, medical_conditions, phone, email, city 
+      last_donation, medical_conditions, phone, email, city,
+      latitude, longitude
     } = req.body;
 
     const { data, error } = await supabase
@@ -310,6 +311,8 @@ exports.registerDonor = async (req, res) => {
         phone,
         email,
         city,
+        latitude: parseFloat(latitude) || null,
+        longitude: parseFloat(longitude) || null,
         created_at: new Date().toISOString()
       }])
       .select()

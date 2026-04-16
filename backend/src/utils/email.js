@@ -84,8 +84,56 @@ const sendRequestAlert = async (adminEmail, requestData) => {
   }
 };
 
+const sendDonorAlertEmail = async (donorEmail, donorName, requestData) => {
+  const mailOptions = {
+    from: process.env.EMAIL_FROM || '"Blood Bee Emergency" <no-reply@bloodbank.com>',
+    to: donorEmail,
+    subject: `🚨 URGENT: Blood Needed (${requestData.blood_group}) in your vicinity!`,
+    html: `
+      <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; padding: 20px; border: 2px solid #e11d48; border-radius: 12px; color: #1e293b;">
+        <div style="text-align: center; margin-bottom: 20px;">
+          <h1 style="color: #e11d48; margin: 0;">EMERGENCY ALERT</h1>
+          <p style="color: #64748b; font-size: 14px;">Blood Bee Management System</p>
+        </div>
+        
+        <p>Dear <strong>${donorName || 'Donor'}</strong>,</p>
+        <p>An urgent requirement for <strong>${requestData.blood_group}</strong> blood has been posted near your location. Since you are a registered donor and are currently available, we are reaching out for your help.</p>
+        
+        <div style="background: #fff1f2; padding: 20px; border-radius: 10px; margin: 25px 0; border-left: 5px solid #e11d48;">
+          <h3 style="margin-top: 0; color: #9f1239;">Requirement Details:</h3>
+          <table style="width: 100%; font-size: 14px; border-collapse: collapse;">
+            <tr><td style="padding: 5px 0; color: #475569;">Patient Name:</td><td style="font-weight: 700;">${requestData.patient_name || 'Restricted'}</td></tr>
+            <tr><td style="padding: 5px 0; color: #475569;">Blood Group:</td><td style="font-weight: 700; color: #e11d48; font-size: 18px;">${requestData.blood_group}</td></tr>
+            <tr><td style="padding: 5px 0; color: #475569;">Units Needed:</td><td style="font-weight: 700;">${requestData.units} Units</td></tr>
+            <tr><td style="padding: 5px 0; color: #475569;">Hospital:</td><td style="font-weight: 700;">${requestData.hospital_name}</td></tr>
+            <tr><td style="padding: 5px 0; color: #475569;">Location:</td><td style="font-weight: 700;">${requestData.city}</td></tr>
+          </table>
+        </div>
+        
+        <div style="text-align: center; margin-top: 30px;">
+          <a href="${process.env.FRONTEND_URL}/donor-dashboard" style="background: #e11d48; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block;">Accept This Request</a>
+        </div>
+        
+        <p style="font-size: 13px; color: #64748b; margin-top: 30px;">If you have donated recently or are unable to assist right now, please ignore this email. Your contribution continues to save lives.</p>
+        <hr style="border: none; border-top: 1px solid #f1f5f9; margin: 20px 0;">
+        <p style="font-size: 11px; color: #94a3b8; text-align: center;">This is an automated emergency notification. Please do not reply to this email.</p>
+      </div>
+    `,
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    console.log('📢 Emergency Alert Email sent to:', donorEmail);
+    return info;
+  } catch (error) {
+    console.error('❌ Error sending alert email:', error.message);
+    throw error;
+  }
+};
+
 module.exports = {
   sendOTPEmail,
   generateOTP,
-  sendRequestAlert
+  sendRequestAlert,
+  sendDonorAlertEmail
 };

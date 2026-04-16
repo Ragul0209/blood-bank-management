@@ -1,7 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const rateLimit = require('express-rate-limit');
-const { register, login, verifyEmail, resendOTP } = require('../controllers/authController');
+const { register, login, verifyEmail, resendOTP, getMe, updateProfile } = require('../controllers/authController');
+const { isAuth } = require('../middleware/auth');
 
 // 🔒 OTP Rate Limiter: Max 5 requests per 15 minutes per IP
 const otpLimiter = rateLimit({
@@ -14,5 +15,8 @@ router.post('/signup', register);
 router.post('/login', login);
 router.post('/verify-email', otpLimiter, verifyEmail);
 router.post('/resend-otp', otpLimiter, resendOTP);
+
+router.get('/me', isAuth, getMe);
+router.post('/update-profile', isAuth, updateProfile);
 
 module.exports = router;
